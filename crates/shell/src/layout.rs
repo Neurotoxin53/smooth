@@ -3,8 +3,8 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::config::{Bar, Edge, Island};
+use smooth_core::layout::{fit_apps, grow, row_at, row_in, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -40,12 +40,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row(&items, ctx.w, GAP);
+    let mut placed = place_all(&st.cfg.bar, ctx.w, &items);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
+            placed = place_all(&st.cfg.bar, ctx.w, &items);
         }
         room
     });
@@ -74,6 +74,28 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
     placed.into_iter().map(place).collect()
+}
+
+/// Where the islands go: those held to an end stand there, the rest in the middle of what
+/// is left. With nothing held, this is the row in the middle it has always been.
+fn place_all(bar: &Bar, width: f32, items: &[Item<Island>]) -> Vec<Placed<Island>> {
+    let (mut left, mut rest, mut right) = (Vec::new(), Vec::new(), Vec::new());
+    for i in items {
+        if bar.pin_left.contains(&i.kind) {
+            left.push(*i);
+        } else if bar.pin_right.contains(&i.kind) {
+            right.push(*i);
+        } else {
+            rest.push(*i);
+        }
+    }
+    let total = |v: &[Item<Island>]| v.iter().map(|i| i.w + GAP).sum::<f32>() - GAP;
+    let from = if left.is_empty() { 0.0 } else { MARGIN + total(&left) + GAP };
+    let to = if right.is_empty() { width } else { width - MARGIN - total(&right) - GAP };
+    let mut out = row_at(&left, MARGIN, GAP);
+    out.extend(row_in(&rest, from, to, GAP));
+    out.extend(row_at(&right, width - MARGIN - total(&right), GAP));
+    out
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
