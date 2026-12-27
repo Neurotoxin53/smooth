@@ -570,7 +570,16 @@ mod tests {
         assert_eq!((d.look.corner_radius, d.look.icon_radius, d.bar.media_in_pill), (24.0, 7.0, true));
         assert!(d.bar.pin_left.is_empty() && d.bar.pin_right.is_empty());
         assert_eq!(Config::parse("[look]\ncorner_radius = 99.0\nicon_radius = -1.0\n").look.corner_radius, 24.0);
+        assert_eq!(Config::parse("[look]\nicon_radius = -1.0\n").look.icon_radius, 0.0);
+        assert_eq!(Config::parse("[look]\nicon_radius = 99.0\n").look.icon_radius, 16.0);
+        assert_eq!(Config::parse("[look]\ncorner_radius = 0.0\nicon_radius = 0.0\n").look.corner_radius, 0.0);
         assert_eq!(Config::parse("[bar]\npin_left = [\"cpu\", \"cpu\"]\npin_right = [\"cpu\", \"ai\"]\n").bar.pin_right, [Island::Ai]);
+        assert_eq!(Config::parse("[bar]\npin_left = [\"cpu\"]\npin_right = [\"cpu\", \"ai\"]\n").bar.pin_left, [Island::Cpu]);
+        // Older files leave the new keys out; they keep the shipped look and layout.
+        let old = Config::parse("[look]\ntheme = \"dark\"\n[bar]\nmagnify = false\n");
+        assert_eq!((old.look.corner_radius, old.look.icon_radius, old.bar.media_in_pill), (24.0, 7.0, true));
+        assert!(old.bar.pin_left.is_empty() && old.bar.pin_right.is_empty());
+        assert!(!old.bar.magnify);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

@@ -434,7 +434,7 @@ impl<'a> Painter<'a> {
     /// The whole image inside `a`, keeping its shape, its corners cut to `radius`.
     /// A radius of nothing is `image_fit` itself.
     pub fn image_rounded(&self, b: &Bitmap, a: Rect, radius: f32, opacity: f32) {
-        if radius <= 0.0 {
+        if !radius.is_finite() || radius <= 0.0 || b.w == 0 || b.h == 0 || a.w <= 0.0 || a.h <= 0.0 {
             return self.image_fit(b, a, opacity);
         }
         if !self.sees(a) {

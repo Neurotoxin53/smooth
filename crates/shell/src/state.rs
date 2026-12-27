@@ -713,4 +713,34 @@ mod tests {
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
     }
+    #[test]
+    fn hiding_music_keeps_it_out_of_the_pill() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let track = |playing| os::media::Track {
+            app: "player".into(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing,
+            position: 0.0,
+            duration: 1.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        };
+        st.track = Some(track(true));
+        assert_eq!(st.pill(), Pill::Media);
+        st.cfg.bar.media_in_pill = false;
+        assert_eq!(st.pill(), Pill::Idle);
+        st.track = Some(track(false));
+        assert_eq!(st.pill(), Pill::Idle);
+        st.cfg.bar.media_in_pill = true;
+        assert_eq!(st.pill(), Pill::Media);
+        // Something more urgent still takes the pill.
+        st.cfg.bar.media_in_pill = false;
+        st.timer = Some(Timer { total: 30, ends: Instant::now() + Duration::from_secs(30), paused: None, focus: false });
+        assert_eq!(st.pill(), Pill::Timer);
+    }
 }

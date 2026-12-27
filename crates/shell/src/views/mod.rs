@@ -188,7 +188,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// the shipped 24 caps nothing, as an island is never rounder than half its height.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(st.cfg.look.corner_radius),
+        What::Island(_) => (h / 2.0).min(st.cfg.look.corner_radius.max(0.0)),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,

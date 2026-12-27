@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Bar, Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row_at, row_in, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, place_held, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -42,7 +42,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
     let mut placed = place_all(&st.cfg.bar, ctx.w, &items);
     let corner = corner.filter(|c| {
-        let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
+        let room = clear_of(&placed, c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
             placed = place_all(&st.cfg.bar, ctx.w, &items);
@@ -60,7 +60,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
-    placed.extend(corner.filter(|c| placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x)));
+    placed.extend(corner.filter(|c| clear_of(&placed, c.x)));
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
     let place = |p: Placed<Island>| {
@@ -79,23 +79,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 /// Where the islands go: those held to an end stand there, the rest in the middle of what
 /// is left. With nothing held, this is the row in the middle it has always been.
 fn place_all(bar: &Bar, width: f32, items: &[Item<Island>]) -> Vec<Placed<Island>> {
-    let (mut left, mut rest, mut right) = (Vec::new(), Vec::new(), Vec::new());
-    for i in items {
-        if bar.pin_left.contains(&i.kind) {
-            left.push(*i);
-        } else if bar.pin_right.contains(&i.kind) {
-            right.push(*i);
-        } else {
-            rest.push(*i);
-        }
-    }
-    let total = |v: &[Item<Island>]| v.iter().map(|i| i.w + GAP).sum::<f32>() - GAP;
-    let from = if left.is_empty() { 0.0 } else { MARGIN + total(&left) + GAP };
-    let to = if right.is_empty() { width } else { width - MARGIN - total(&right) - GAP };
-    let mut out = row_at(&left, MARGIN, GAP);
-    out.extend(row_in(&rest, from, to, GAP));
-    out.extend(row_at(&right, width - MARGIN - total(&right), GAP));
-    out
+    place_held(items, width, GAP, MARGIN, &bar.pin_left, &bar.pin_right)
+}
+
+/// Whether every island ends at least a gap before `x`. The Show-desktop button uses the
+/// right-hand corner, which a held island may already occupy.
+fn clear_of(placed: &[Placed<Island>], x: f32) -> bool {
+    placed.iter().all(|p| p.x + p.w + GAP <= x)
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
@@ -260,6 +250,63 @@ mod tests {
             let (first, last) = (v[0].1, v[v.len() - 1].1);
             assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
         }
+    }
+    #[test]
+    fn held_islands_stand_at_the_ends_without_covering_the_others() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let centred = islands(&st, &sh, &mut ctx, None);
+        st.cfg.bar.pin_left = vec![Island::Cpu];
+        st.cfg.bar.pin_right = vec![Island::Ai];
+        let v = islands(&st, &sh, &mut ctx, None);
+        let at = |v: &[(Island, Rect)], i: Island| v.iter().find(|x| x.0 == i).unwrap().1;
+        assert!((at(&v, Island::Cpu).x - MARGIN).abs() < 0.1);
+        assert!((at(&v, Island::Ai).right() - (ctx.w - MARGIN)).abs() <= 1.0);
+        let mut xs: Vec<_> = v.iter().map(|x| x.1).collect();
+        xs.sort_by(|a, b| a.x.total_cmp(&b.x));
+        for pair in xs.windows(2) {
+            assert!(pair[0].right() + GAP <= pair[1].x + 0.1, "{pair:?}");
+        }
+        for (_, r) in &v {
+            assert!(r.x >= 0.0 && r.right() <= ctx.w, "{r:?}");
+        }
+        // Pins that name islands not on the bar leave the centred row alone.
+        st.cfg.bar.pin_left = vec![Island::Github];
+        st.cfg.bar.pin_right = vec![Island::Wallpaper];
+        assert_eq!(islands(&st, &sh, &mut ctx, None), centred);
+        // A narrow screen still keeps every remaining island on it and apart.
+        st.cfg.bar.pin_left = vec![Island::Cpu];
+        st.cfg.bar.pin_right = vec![Island::Ai];
+        for w in [800.0, 540.0, 420.0] {
+            let (mut tight, _) = screen(w, 800.0);
+            let packed = islands(&st, &sh, &mut tight, None);
+            let mut xs: Vec<_> = packed.iter().map(|x| x.1).collect();
+            xs.sort_by(|a, b| a.x.total_cmp(&b.x));
+            for pair in xs.windows(2) {
+                assert!(pair[0].right() <= pair[1].x + 0.1, "{pair:?} on {w}");
+            }
+            for (_, r) in &packed {
+                assert!(r.x >= -1.0 && r.right() <= w + 1.0, "{r:?} on {w}");
+            }
+        }
+    }
+    #[test]
+    fn show_desktop_gives_way_when_the_right_end_is_held() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.4, 864.0);
+        st.cfg.bar.order.push(Island::ShowDesktop);
+        st.cfg.bar.pin_right = vec![Island::Ai];
+        let v = islands(&st, &sh, &mut ctx, None);
+        let desk = v.iter().find(|x| x.0 == Island::ShowDesktop).unwrap().1;
+        let ai = v.iter().find(|x| x.0 == Island::Ai).unwrap().1;
+        assert!(ai.right() + GAP <= desk.x || desk.right() + GAP <= ai.x, "ai {ai:?} desk {desk:?}");
+        assert!((ai.right() - (ctx.w - MARGIN)).abs() <= 1.0);
+        // Held to the left, it still keeps the corner while that corner is free.
+        st.cfg.bar.pin_right.clear();
+        st.cfg.bar.pin_left = vec![Island::ShowDesktop];
+        let v = islands(&st, &sh, &mut ctx, None);
+        let desk = v.iter().find(|x| x.0 == Island::ShowDesktop).unwrap().1;
+        assert!((ctx.w - MARGIN - 1.0..=ctx.w - MARGIN).contains(&desk.right()));
     }
     #[test]
     fn panels_and_menus_stay_on_the_screen() {
