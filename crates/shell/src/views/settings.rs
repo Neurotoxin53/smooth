@@ -233,6 +233,9 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
             l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
+            l.section(tr("Corners"));
+            l.pick(tr("Islands and pill"), "", picks!(cfg.look.corner_radius, look.corner_radius; tr("Square") => 0.0, tr("Slight") => 8.0, tr("Round") => 16.0, tr("Pill") => 24.0));
+            l.pick(tr("App icons"), "", picks!(cfg.look.icon_radius, look.icon_radius; tr("Square") => 0.0, tr("Slight") => 4.0, tr("Round") => 7.0, tr("Very round") => 13.0));
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
@@ -261,6 +264,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
+            l.toggle(tr("Music in the pill"), tr("The pill shows what is playing; the home panel has its own switch"), cfg.bar.media_in_pill, |c| c.bar.media_in_pill ^= true);
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
