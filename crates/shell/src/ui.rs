@@ -367,8 +367,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         match i {
             IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
-                Some(b) => self.p.image_fit(&b, r, 1.0),
-                None => letter(self.p, &self.c, &self.st.app_name(k), r),
+                Some(b) => self.p.image_rounded(&b, r, self.st.cfg.look.icon_radius, 1.0),
+                None => letter(self.p, &self.c, &self.st.app_name(k), r, self.st.cfg.look.icon_radius),
             },
         }
     }
@@ -394,16 +394,16 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
-pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
-    p.fill(r, r.h * 0.26, c.track);
+pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect, radius: f32) {
+    p.fill(r, radius, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
-pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect, icon_radius: f32) {
     match d {
-        Drawn::Icon(b, o) => p.image_fit(b, r, *o),
-        Drawn::Letter(n) => letter(p, c, n, r),
+        Drawn::Icon(b, o) => p.image_rounded(b, r, icon_radius, *o),
+        Drawn::Letter(n) => letter(p, c, n, r, icon_radius),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         // Four drops around a point.
         Drawn::Mark => {

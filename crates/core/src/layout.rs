@@ -17,14 +17,79 @@ pub struct Placed<K> {
 
 /// A row of islands, centred as a whole.
 pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
+    row_in(items, 0.0, width, gap)
+}
+
+/// A row of islands, centred in the stretch from `from` to `to`.
+pub fn row_in<K: Copy>(items: &[Item<K>], from: f32, to: f32, gap: f32) -> Vec<Placed<K>> {
+    if items.is_empty() {
+        return Vec::new();
+    }
     let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
-    let mut x = ((width - total) / 2.0).round();
+    row_at(items, from + ((to - from - total) / 2.0).round(), gap)
+}
+
+/// A row of islands, starting at `x`.
+pub fn row_at<K: Copy>(items: &[Item<K>], mut x: f32, gap: f32) -> Vec<Placed<K>> {
     let mut out = Vec::with_capacity(items.len());
     for i in items {
         out.push(Placed { kind: i.kind, x, w: i.w });
         x += i.w + gap;
     }
     out
+}
+
+fn span<K>(items: &[Item<K>], gap: f32) -> f32 {
+    if items.is_empty() {
+        0.0
+    } else {
+        items.iter().map(|i| i.w + gap).sum::<f32>() - gap
+    }
+}
+
+fn overlaps<K>(placed: &[Placed<K>], gap: f32) -> bool {
+    let mut order: Vec<_> = placed.iter().collect();
+    order.sort_by(|a, b| a.x.total_cmp(&b.x));
+    order.windows(2).any(|w| w[0].x + w[0].w + gap > w[1].x + 0.01)
+}
+
+/// Islands held to an end stand there; the rest stay in the middle of what is left.
+/// With nothing held, this is `row`. If the groups cannot sit without covering each other,
+/// the whole row is centred as before.
+pub fn place_held<K: Copy + PartialEq>(items: &[Item<K>], width: f32, gap: f32, margin: f32, left: &[K], right: &[K]) -> Vec<Placed<K>> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    if left.is_empty() && right.is_empty() {
+        return row(items, width, gap);
+    }
+    let (mut held_left, mut rest, mut held_right) = (Vec::new(), Vec::new(), Vec::new());
+    for i in items {
+        if left.contains(&i.kind) {
+            held_left.push(*i);
+        } else if right.contains(&i.kind) {
+            held_right.push(*i);
+        } else {
+            rest.push(*i);
+        }
+    }
+    // Pins that name islands not on the bar count as nothing held.
+    if held_left.is_empty() && held_right.is_empty() {
+        return row(items, width, gap);
+    }
+    let (left_w, right_w) = (span(&held_left, gap), span(&held_right, gap));
+    let from = if held_left.is_empty() { 0.0 } else { margin + left_w + gap };
+    let to = if held_right.is_empty() { width } else { width - margin - right_w - gap };
+    let mut out = row_at(&held_left, margin, gap);
+    out.extend(row_in(&rest, from, to, gap));
+    if !held_right.is_empty() {
+        out.extend(row_at(&held_right, width - margin - right_w, gap));
+    }
+    if overlaps(&out, gap) {
+        row(items, width, gap)
+    } else {
+        out
+    }
 }
 
 /// One island of a row takes a different width and the others make room for it. `hold` says which
@@ -137,6 +202,40 @@ mod tests {
             assert!(even(&p) && p.len() == items.len(), "{p:?}");
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
+    }
+    #[test]
+    fn held_rows_start_and_centre_where_they_are_told() {
+        assert_eq!(row_at(&[it('l', 100.0), it('m', 50.0)], 8.0, 8.0), [Placed { kind: 'l', x: 8.0, w: 100.0 }, Placed { kind: 'm', x: 116.0, w: 50.0 }]);
+        assert_eq!(row_in(&[it('c', 200.0)], 400.0, 1200.0, 8.0), [Placed { kind: 'c', x: 700.0, w: 200.0 }]);
+        assert_eq!(row_in(&[it('c', 200.0)], 0.0, 1200.0, 8.0), row(&[it('c', 200.0)], 1200.0, 8.0));
+        assert!(row_in::<char>(&[], 0.0, 100.0, 8.0).is_empty() && row_at::<char>(&[], 8.0, 8.0).is_empty());
+    }
+    #[test]
+    fn held_islands_stand_at_the_ends_or_the_row_stays_centred() {
+        let items = [it('l', 100.0), it('c', 200.0), it('r', 80.0)];
+        assert_eq!(place_held(&items, 1200.0, 8.0, 8.0, &[], &[]), row(&items, 1200.0, 8.0));
+        assert_eq!(place_held(&items, 1200.0, 8.0, 8.0, &['x'], &['y']), row(&items, 1200.0, 8.0), "pins that are not on the bar");
+        let held = place_held(&items, 1200.0, 8.0, 8.0, &['l'], &['r']);
+        assert_eq!(held[0], Placed { kind: 'l', x: 8.0, w: 100.0 });
+        assert_eq!(held[2], Placed { kind: 'r', x: 1112.0, w: 80.0 });
+        assert_eq!(held[1], Placed { kind: 'c', x: 510.0, w: 200.0 });
+        assert!(!overlaps(&held, 8.0));
+        let left_only = place_held(&items, 1200.0, 8.0, 8.0, &['l'], &[]);
+        assert_eq!(left_only[0].x, 8.0);
+        assert!(!overlaps(&left_only, 8.0));
+        let right_only = place_held(&items, 1200.0, 8.0, 8.0, &[], &['r']);
+        assert_eq!(right_only.last().unwrap().x + 80.0, 1192.0);
+        assert!(!overlaps(&right_only, 8.0));
+        let empty_rest = place_held(&[it('l', 100.0), it('r', 80.0)], 1200.0, 8.0, 8.0, &['l'], &['r']);
+        assert_eq!(empty_rest, [Placed { kind: 'l', x: 8.0, w: 100.0 }, Placed { kind: 'r', x: 1112.0, w: 80.0 }]);
+        // Too narrow for the held groups and the rest: keep the old centred row rather than cover islands.
+        let tight = [it('l', 100.0), it('c', 200.0), it('r', 80.0)];
+        assert_eq!(place_held(&tight, 300.0, 8.0, 8.0, &['l'], &['r']), row(&tight, 300.0, 8.0));
+        assert!(place_held::<char>(&[], 1200.0, 8.0, 8.0, &['l'], &['r']).is_empty());
+        // An island named on both ends stays on the left, matching Config::repair.
+        let both = place_held(&items, 1200.0, 8.0, 8.0, &['c'], &['c', 'r']);
+        assert_eq!(both[0].kind, 'c');
+        assert_eq!(both.last().unwrap().kind, 'r');
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {

@@ -178,6 +178,11 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    /// Corner radius of the bar's islands and pill, in units of the interface. The shipped
+    /// 24 is no cap at all: an island is never rounder than half its height.
+    pub corner_radius: f32,
+    /// Corner radius of app icons, in units of the interface.
+    pub icon_radius: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -206,6 +211,12 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// The pill shows what is playing. The player in the home panel has a switch of its own.
+    pub media_in_pill: bool,
+    /// Islands held to the left end of the bar; the rest stay in the middle.
+    pub pin_left: Vec<Island>,
+    /// Islands held to the right end of the bar.
+    pub pin_right: Vec<Island>,
 }
 
 impl Bar {
@@ -332,6 +343,8 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            corner_radius: 24.0,
+            icon_radius: 7.0,
         }
     }
 }
@@ -356,6 +369,9 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            media_in_pill: true,
+            pin_left: vec![],
+            pin_right: vec![],
         }
     }
 }
@@ -457,6 +473,12 @@ impl Config {
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
+        self.look.corner_radius = if self.look.corner_radius.is_finite() { self.look.corner_radius.clamp(0.0, 24.0) } else { 24.0 };
+        self.look.icon_radius = if self.look.icon_radius.is_finite() { self.look.icon_radius.clamp(0.0, 16.0) } else { 7.0 };
+        // An island can be held to one end only, the left first; each end keeps its order.
+        let mut seen = std::collections::HashSet::new();
+        self.bar.pin_left.retain(|i| seen.insert(*i));
+        self.bar.pin_right.retain(|i| seen.insert(*i));
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
@@ -537,6 +559,27 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn look_and_layout_settings_round_trip() {
+        let c = Config::parse("[look]\ncorner_radius = 10.0\nicon_radius = 3.0\n[bar]\nmedia_in_pill = false\npin_left = [\"cpu\"]\npin_right = [\"ai\", \"disk\"]\n");
+        assert_eq!((c.look.corner_radius, c.look.icon_radius, c.bar.media_in_pill), (10.0, 3.0, false));
+        assert_eq!((c.bar.pin_left.as_slice(), c.bar.pin_right.as_slice()), ([Island::Cpu].as_slice(), [Island::Ai, Island::Disk].as_slice()));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let d = Config::default();
+        assert_eq!((d.look.corner_radius, d.look.icon_radius, d.bar.media_in_pill), (24.0, 7.0, true));
+        assert!(d.bar.pin_left.is_empty() && d.bar.pin_right.is_empty());
+        assert_eq!(Config::parse("[look]\ncorner_radius = 99.0\nicon_radius = -1.0\n").look.corner_radius, 24.0);
+        assert_eq!(Config::parse("[look]\nicon_radius = -1.0\n").look.icon_radius, 0.0);
+        assert_eq!(Config::parse("[look]\nicon_radius = 99.0\n").look.icon_radius, 16.0);
+        assert_eq!(Config::parse("[look]\ncorner_radius = 0.0\nicon_radius = 0.0\n").look.corner_radius, 0.0);
+        assert_eq!(Config::parse("[bar]\npin_left = [\"cpu\", \"cpu\"]\npin_right = [\"cpu\", \"ai\"]\n").bar.pin_right, [Island::Ai]);
+        assert_eq!(Config::parse("[bar]\npin_left = [\"cpu\"]\npin_right = [\"cpu\", \"ai\"]\n").bar.pin_left, [Island::Cpu]);
+        // Older files leave the new keys out; they keep the shipped look and layout.
+        let old = Config::parse("[look]\ntheme = \"dark\"\n[bar]\nmagnify = false\n");
+        assert_eq!((old.look.corner_radius, old.look.icon_radius, old.bar.media_in_pill), (24.0, 7.0, true));
+        assert!(old.bar.pin_left.is_empty() && old.bar.pin_right.is_empty());
+        assert!(!old.bar.magnify);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

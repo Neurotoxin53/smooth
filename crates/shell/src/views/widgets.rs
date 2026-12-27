@@ -308,7 +308,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let icon = h.cut_left(22.0);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
+        None => letter(ui.p, &c, &p.maker, icon, ui.st.cfg.look.icon_radius),
     }
     h.cut_left(9.0);
     if now - p.seen > 1800 {
