@@ -184,10 +184,11 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
-pub fn radius(w: &What, h: f32) -> f32 {
+/// Corner radius of the glass. The islands and the pill take the radius of the look;
+/// the shipped 24 caps nothing, as an island is never rounder than half its height.
+pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) => (h / 2.0).min(st.cfg.look.corner_radius),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
