@@ -17,8 +17,20 @@ pub struct Placed<K> {
 
 /// A row of islands, centred as a whole.
 pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
+    row_in(items, 0.0, width, gap)
+}
+
+/// A row of islands, centred in the stretch from `from` to `to`.
+pub fn row_in<K: Copy>(items: &[Item<K>], from: f32, to: f32, gap: f32) -> Vec<Placed<K>> {
+    if items.is_empty() {
+        return Vec::new();
+    }
     let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
-    let mut x = ((width - total) / 2.0).round();
+    row_at(items, from + ((to - from - total) / 2.0).round(), gap)
+}
+
+/// A row of islands, starting at `x`.
+pub fn row_at<K: Copy>(items: &[Item<K>], mut x: f32, gap: f32) -> Vec<Placed<K>> {
     let mut out = Vec::with_capacity(items.len());
     for i in items {
         out.push(Placed { kind: i.kind, x, w: i.w });
@@ -137,6 +149,13 @@ mod tests {
             assert!(even(&p) && p.len() == items.len(), "{p:?}");
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
+    }
+    #[test]
+    fn held_rows_start_and_centre_where_they_are_told() {
+        assert_eq!(row_at(&[it('l', 100.0), it('m', 50.0)], 8.0, 8.0), [Placed { kind: 'l', x: 8.0, w: 100.0 }, Placed { kind: 'm', x: 116.0, w: 50.0 }]);
+        assert_eq!(row_in(&[it('c', 200.0)], 400.0, 1200.0, 8.0), [Placed { kind: 'c', x: 700.0, w: 200.0 }]);
+        assert_eq!(row_in(&[it('c', 200.0)], 0.0, 1200.0, 8.0), row(&[it('c', 200.0)], 1200.0, 8.0));
+        assert!(row_in::<char>(&[], 0.0, 100.0, 8.0).is_empty() && row_at::<char>(&[], 8.0, 8.0).is_empty());
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {
